@@ -65,12 +65,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "parse":
-        # This is intentionally left as a stub in the baseline
-        # repository. Your task is to replace this with a real
-        # implementation that calls parse_duration and handles
-        # errors appropriately.
-        sys.stderr.write("TODO: 'parse' subcommand is not implemented yet.\n")
-        return 1
+        try:
+            seconds = parse_duration(args.text, default_unit=args.default_unit)
+            print(seconds)
+            return 0
+        except ValueError as e:
+            sys.stderr.write(f"Error: {e}\n")
+            return 1
 
     parser.error(f"Unknown command: {args.command}")
     return 2
