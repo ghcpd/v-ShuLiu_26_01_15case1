@@ -13,6 +13,7 @@ New behavior to be implemented by the challenge solver:
 
 import argparse
 import sys
+from typing import List, Optional
 
 from .formatter import format_duration, parse_duration
 
@@ -37,14 +38,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_parse.add_argument(
         "text",
+        nargs="?",
         help=(
-            "duration expression, e.g. '1h 30m'. In the baseline project, "
-            "this subcommand is not yet implemented."
+            "duration expression, e.g. '1h 30m'. If omitted or set to '-', "
+            "input is read from stdin."
         ),
     )
     p_parse.add_argument(
         "--default-unit",
-        choices=["seconds", "minutes", "hours"],
+        choices=["seconds", "minutes", "hours", "days"],
         default="seconds",
         help="unit to assume when no explicit unit is present",
     )
@@ -52,7 +54,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Optional[List[str]] = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
 
@@ -65,12 +67,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "parse":
-        # This is intentionally left as a stub in the baseline
-        # repository. Your task is to replace this with a real
-        # implementation that calls parse_duration and handles
-        # errors appropriately.
-        sys.stderr.write("TODO: 'parse' subcommand is not implemented yet.\n")
-        return 1
+        duration_text = args.text
+        if duration_text is None or duration_text == "-":
+            duration_text = sys.stdin.read()
+
+        try:
+            seconds = parse_duration(duration_text, default_unit=args.default_unit)
+        except ValueError as exc:
+            sys.stderr.write(f"{exc}\n")
+            return 1
+
+        print(seconds)
+        return 0
 
     parser.error(f"Unknown command: {args.command}")
     return 2
