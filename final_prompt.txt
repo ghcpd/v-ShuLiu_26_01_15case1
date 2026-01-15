@@ -1,0 +1,135 @@
+# Feature & improvement / New feature
+
+## A. Initial Project State
+
+This repository contains a tiny Python library called `duration_tools`. It
+already formats durations into human‑readable strings, and the next natural
+step is to parse those strings back into numeric seconds.
+
+Current layout (simplified):
+
+- `src/duration_tools/__init__.py`: package entry point exposing the public
+  API.
+- `src/duration_tools/formatter.py`:
+  - `format_duration(seconds: int, style: str = "short") -> str`
+  - `format_timedelta(delta: datetime.timedelta, style: str = "short") -> str`
+  - declares `parse_duration(text: str, *, default_unit: str = "seconds") -> int`
+    but its body currently raises `NotImplementedError`.
+- `src/duration_tools/cli.py`: minimal CLI with a working `format`
+  subcommand and a stub `parse` subcommand that prints a TODO message and
+  exits with a non‑zero code.
+
+The library therefore "does one thing" (format durations) but cannot perform
+the reverse operation yet.
+
+## B. Problem Background & New Capability
+
+`duration_tools` targets small scripts, CI jobs, and simple config files
+where humans write values like `"1h 30m"` but programs need exact seconds.
+
+Today it can format integer seconds and `datetime.timedelta` values (for
+example `"1h 5m"`, `"3.2s"`) and expose this via a `format` CLI
+subcommand. There is **no** API or CLI to parse text durations or round‑trip
+`format_duration` output.
+
+The roadmap therefore requires a **new external capability**:
+
+- A well‑defined `parse_duration` API in `duration_tools.formatter`.
+- A `parse` CLI subcommand that reads a duration expression (arguments or
+  optionally stdin) and prints normalized seconds.
+
+This is a genuine new feature: it turns `duration_tools` from a one‑way
+formatter into a bidirectional formatting/parsing library.
+
+## C. Non‑Negotiable Constraints
+
+- Backward compatibility:
+  - Keep the behavior and default output of `format_duration` and
+    `format_timedelta` compatible with the baseline.
+  - Keep the existing `format` CLI subcommand and its argument structure.
+- You may refactor internals (unit tables, helpers, etc.) as long as public
+  semantics remain compatible.
+- The new feature must be a real new capability:
+  - Implement an actual parser in `parse_duration`, not a trivial wrapper.
+  - Implement a functional `parse` CLI subcommand, not simply a rename.
+- Implementation:
+  - Use **only the Python standard library**.
+  - Code must run on Windows 10+ and Python 3.8+.
+  - Do not depend on network access or external services.
+- Unified test entry script (`run_tests.py`, to be created by you):
+  - `python run_tests.py` from the repository root must discover and run all
+    tests under `tests/`.
+  - If `pytest` imports successfully, use its default discovery and
+    execution; otherwise fall back to
+    `unittest.defaultTestLoader.discover`.
+  - Exit code `0` only if all tests pass; any failure or error must result in
+    a non‑zero exit code.
+  - The script must **not** print custom "PASS" banners; you may rely on the
+    test framework's output and optionally print neutral information such as
+    which framework is used.
+
+## D. High‑Level Tasks (Not Step‑by‑Step Instructions)
+
+- Design and implement parsing:
+  - Define rules for `parse_duration(text: str, ...) -> int` (supported
+    units and short forms, whitespace and case handling, pluralization,
+    decimal values) and error behavior (e.g. raise `ValueError`).
+- Integrate with the existing library:
+  - Expose `parse_duration` via `duration_tools.__init__`.
+  - Implement the `parse` CLI subcommand using your parser and suitable
+    exit codes, keeping `format` behavior compatible with the baseline.
+- Add automated tests:
+  - Cover normal inputs, edge cases, invalid strings, and (optionally)
+    round‑trip behavior between `format_duration` and `parse_duration`.
+  - Add tests if needed to confirm existing formatting behavior is still
+    compatible.
+- Extend `README.md` (to be created by you) to describe the project, the
+  formatting and parsing APIs, and CLI usage for `format` and `parse`.
+
+## E. Required Deliverables
+
+Your final solution must include at least:
+
+- **New feature implementation code**:
+  - A concrete implementation of `parse_duration` in
+    `duration_tools.formatter` plus any helpers.
+  - A working `parse` CLI subcommand in `duration_tools.cli`.
+  - Any compatible refactoring needed to share logic between formatting and
+    parsing.
+- **README**:
+  - Explains the project's intent and usage.
+  - Documents existing formatting behavior and the new parsing feature.
+  - Describes CLI usage and provides a single command that runs all tests via
+    the unified test entry script.
+- **Unified test entry script** (`run_tests.py` in the repository root):
+  - Discovers and runs all tests in `tests/`.
+  - Prefers `pytest` when available, otherwise falls back to `unittest`
+    discovery.
+  - Enforces the exit‑code rules and does not print custom success banners.
+- **tests/ directory**:
+  - Contains automated tests for the new parsing capability (normal,
+    boundary, and error cases).
+  - Optionally includes tests asserting backward compatibility of existing
+    formatting behavior.
+
+## F. Output Requirements
+
+When you present your solution, please:
+
+- Briefly list the main files and modules you added or modified (for example,
+  `duration_tools/formatter.py`, `duration_tools/cli.py`, `run_tests.py`, and
+  your tests).
+- Summarize the key interfaces of the new feature:
+  - The public API of `parse_duration` (parameters, return type, and
+    exceptions).
+  - The behavior and usage of the `parse` CLI subcommand.
+  - How the new parsing feature composes with the existing formatting
+    functions.
+- Provide the exact command required to run the unified test entry script
+  from the repository root, and briefly explain what it does (for example,
+  "runs pytest if installed, otherwise falls back to unittest").
+
+You are **not** required and **not** encouraged to print any specific "PASS"
+string in program output. Whether the solution is correct is determined by
+the exit code of `run_tests.py` and the default output of the chosen test
+framework.
