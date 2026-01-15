@@ -1,4 +1,5 @@
 import datetime
+import re
 from typing import Union
 
 
@@ -11,6 +12,35 @@ _UNIT_SECONDS = (
     ("minute", 60),
     ("second", 1),
 )
+
+_UNIT_BASE = {name: seconds for name, seconds in _UNIT_SECONDS}
+
+_UNIT_ALIASES = {
+    # Days
+    "d": "day",
+    "day": "day",
+    "days": "day",
+    # Hours
+    "h": "hour",
+    "hr": "hour",
+    "hrs": "hour",
+    "hour": "hour",
+    "hours": "hour",
+    # Minutes
+    "m": "minute",
+    "min": "minute",
+    "mins": "minute",
+    "minute": "minute",
+    "minutes": "minute",
+    # Seconds
+    "s": "second",
+    "sec": "second",
+    "secs": "second",
+    "second": "second",
+    "seconds": "second",
+}
+
+_TOKEN_RE = re.compile(r"(?P<value>[+-]?\d+(?:\.\d+)?)(?:\s*)(?P<unit>[a-zA-Z]+)")
 
 
 def _format_parts(total_seconds: int):
@@ -72,33 +102,82 @@ def format_timedelta(delta: datetime.timedelta, style: str = "short") -> str:
 
 
 def parse_duration(text: str, *, default_unit: str = "seconds") -> int:
-    """Parse a human-readable duration string into a number of seconds.
+    """Parse a human-readable duration string into whole seconds.
 
-    This function is intentionally left unimplemented in the baseline
-    project. It is the primary new feature for the challenge and should
-    be implemented by the participant.
+    Examples
+    --------
+    >>> parse_duration("1h 30m")
+    5400
+    >>> parse_duration("2.5 hours")
+    9000
+    >>> parse_duration("45", default_unit="minutes")
+    2700
 
     Parameters
     ----------
     text:
-        Human-entered duration expression, e.g. "1h 30m" or "2.5 hours".
+        Duration expression containing one or more number+unit tokens,
+        e.g. "1h 30m" or "2.5 hours". Tokens may be separated by
+        whitespace or commas and are case-insensitive.
     default_unit:
-        Unit to assume when the string contains a bare number with no
-        explicit unit. Expected values might include "seconds",
-        "minutes", or "hours".
+        Unit to assume when *text* contains a bare number with no
+        explicit unit. Must be one of the recognized units (e.g.
+        "seconds", "minutes", "hours", "days"). Defaults to
+        "seconds".
 
     Returns
     -------
     int
-        The parsed duration in whole seconds.
+        The parsed duration rounded to the nearest whole second.
 
     Raises
     ------
     ValueError
-        If the text cannot be parsed according to the rules you design.
+        If the text is empty, contains unknown units, or has characters
+        that cannot be parsed as part of a duration expression.
     """
 
-    raise NotImplementedError(
-        "parse_duration is not implemented in the baseline project. "
-        "Implement it as part of the new feature."
-    )
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+
+    stripped = text.strip()
+    if not stripped:
+        raise ValueError("Duration text is empty")
+
+    def _unit_seconds(unit_text: str) -> int:
+        base = _UNIT_ALIASES.get(unit_text.lower())
+        if base is None:
+            raise ValueError(f"Unknown unit: {unit_text!r}")
+        return _UNIT_BASE[base]
+
+    total = 0.0
+    position = 0
+    matched = False
+
+    for match in _TOKEN_RE.finditer(stripped):
+        start, end = match.span()
+        separator = stripped[position:start]
+        if separator and separator.strip(" \t\r\n,;"):
+            raise ValueError(f"Could not parse duration near: {separator!r}")
+
+        matched = True
+        position = end
+
+        value = float(match.group("value"))
+        unit = match.group("unit")
+        seconds = _unit_seconds(unit)
+        total += value * seconds
+
+    remainder = stripped[position:]
+    if matched:
+        if remainder.strip(" \t\r\n,;"):
+            raise ValueError(f"Could not parse duration near: {remainder!r}")
+        return int(round(total))
+
+    try:
+        bare_value = float(stripped)
+    except ValueError as exc:  # pragma: no cover - defensive
+        raise ValueError("Duration expression is not valid") from exc
+
+    seconds = _unit_seconds(default_unit)
+    return int(round(bare_value * seconds))

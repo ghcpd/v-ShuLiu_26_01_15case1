@@ -1,0 +1,146 @@
+Role & Objective
+You are an expert Python library and CLI developer. In a single turn, implement and document a new parsing capability for an existing duration formatting library and its CLI, plus a unified test runner and automated tests, while preserving backward compatibility for existing formatting behavior.
+
+Inputs & Context
+- You are working in a Python project that already exists in the current working directory.
+- The project structure is:
+  - src/duration_tools/__init__.py: package entry point exposing the public API.
+  - src/duration_tools/formatter.py: currently contains:
+    - format_duration(seconds: int, style: str = "short") -> str
+    - format_timedelta(delta: datetime.timedelta, style: str = "short") -> str
+    - a declared function parse_duration(text: str, *, default_unit: str = "seconds") -> int whose body currently raises NotImplementedError.
+  - src/duration_tools/cli.py: minimal CLI with a working format subcommand and a stub parse subcommand that prints a TODO message and exits with a non-zero code.
+- The library currently formats durations into human-readable strings but cannot parse those strings back into numeric seconds.
+- The library targets small scripts, CI jobs, and simple config files where humans write values like "1h 30m" but programs need exact seconds.
+
+Step-by-Step Instructions
+1. Design the parsing behavior
+- Define and document the semantics of parse_duration(text: str, *, default_unit: str = "seconds") -> int in src/duration_tools/formatter.py.
+- Support at least the following units and common aliases, case-insensitive:
+  - seconds: "s", "sec", "secs", "second", "seconds"
+  - minutes: "m", "min", "mins", "minute", "minutes"
+  - hours: "h", "hr", "hrs", "hour", "hours"
+  - days: "d", "day", "days"
+- Allow durations composed of one or more "amount + unit" tokens, e.g. "1h 30m", "2 hours 15 minutes", "45s", and mixed combinations like "1d 2h 30m 10s".
+- Allow optional whitespace between tokens; handle multiple spaces and line breaks gracefully.
+- Treat input case-insensitively.
+- Support decimal numbers for each token (e.g., "1.5h", "2.25m", "3.2s"); interpret them as fractional units and convert to whole seconds by appropriate multiplication and rounding to the nearest integer.
+- Allow numeric values without an explicit unit; interpret them using default_unit (e.g., default_unit="seconds" means "90" is 90 seconds; default_unit="minutes" means "90" is 90 minutes converted to seconds).
+- Permit separators such as commas or simple punctuation (e.g., "1h, 30m" or "1h 30m, 10s") as long as the sequence of numeric+unit tokens remains unambiguous.
+- When multiple tokens are present, sum their contributions in seconds to produce the final integer result.
+
+2. Define error handling for parse_duration
+- Strip leading and trailing whitespace from the input.
+- If the resulting string is empty, raise ValueError with a clear error message.
+- If the input cannot be parsed into a valid sequence of numeric and optional unit tokens according to the rules above, raise ValueError.
+- If a unit is unknown or unsupported, raise ValueError.
+- If default_unit is unknown or unsupported, raise ValueError.
+- Ensure that parse_duration never silently ignores invalid segments; malformed input must cause a ValueError rather than partial parsing.
+
+3. Implement parse_duration in formatter.py
+- Replace the NotImplementedError body of parse_duration with a real implementation based only on the Python standard library.
+- Implement a robust parser that:
+  - Tokenizes the input string into numeric values, optional units, and separators.
+  - Applies default_unit when a numeric token lacks an explicit unit.
+  - Uses a central mapping of canonical units to their value in seconds (e.g., 1 day = 86400, 1 hour = 3600, 1 minute = 60, 1 second = 1) and an alias map for all supported unit strings.
+  - Handles decimal values using float or Decimal, then converts the total duration to an integer number of seconds using well-defined rounding (e.g., round to nearest integer; choose one policy and apply it consistently).
+- Ensure that parse_duration(text, default_unit="seconds") -> int is part of the public API imported in src/duration_tools/__init__.py alongside the existing formatting functions.
+- Preserve the existing behavior and default output of format_duration and format_timedelta; any refactoring done to share helpers or unit tables between formatting and parsing must not change these functions public behavior.
+
+4. Integrate the parser into the CLI
+- Update src/duration_tools/cli.py so that the format subcommand behavior and arguments remain backward compatible with the baseline.
+- Implement a real parse subcommand that:
+  - Uses parse_duration from duration_tools.formatter.
+  - Accepts a duration expression either as command-line arguments or, when no positional text is provided or a single "-" placeholder is used, reads from standard input (stdin).
+  - Accepts an optional --default-unit argument (with a sensible default of "seconds") that can be one of: "seconds", "minutes", "hours", "days" and corresponding singular forms; if an unsupported value is passed, exit with a non-zero code and print an error.
+  - On success, prints the resulting number of seconds (as an integer) to stdout and exits with status code 0.
+  - On parsing error (e.g., ValueError from parse_duration or invalid default-unit argument), prints a clear error message to stderr and exits with a non-zero status code (e.g., 1).
+- Ensure that the CLI module remains invocable as a module, e.g. `python -m duration_tools.cli format ...` and `python -m duration_tools.cli parse ...`.
+
+5. Ensure API exposure in __init__.py
+- In src/duration_tools/__init__.py, expose parse_duration in the public API in a way consistent with how format_duration and format_timedelta are exposed.
+- Maintain backward compatibility for any existing names already exported from the package.
+
+6. Add automated tests for formatting and parsing
+- Under tests/, create or update tests to cover the new parsing feature and maintain coverage of existing formatting behavior.
+- For parsing (in tests/test_formatter.py):
+  - Add tests that verify typical inputs:
+    - "1h", "90m", "1h 30m", "1d 2h 30m 10s", "45s", "1.5h", "2.25m", "3.2s".
+  - Add tests that verify default-unit handling:
+    - Bare numbers under default_unit="seconds", "minutes", "hours", and "days".
+  - Add tests that verify behavior with mixed case and extra whitespace or separators.
+  - Add tests that verify invalid inputs raise ValueError (e.g., empty string, unknown units, malformed tokens like "xh", "1x", "abc", incomplete numeric values, or nonsense mixes).
+  - Optionally add tests that check round-trip behavior such as: parse_duration(format_duration(n)) produces an integer close to n for representative values, given the formatting style used in the project.
+- For the CLI (in tests/test_cli.py):
+  - Add tests that exercise the parse subcommand via subprocess or a suitable test harness.
+  - Test successful cases where parse is given command-line arguments (e.g., `parse 1h 30m`) and where it reads from stdin via `-` or no argument.
+  - Verify that on success, the CLI prints the expected integer seconds and exits with code 0.
+  - Verify that invalid duration expressions or invalid --default-unit values cause a non-zero exit code and reasonable error output.
+  - Ensure that existing tests for the format subcommand (if any) still pass and remain compatible.
+
+7. Implement a unified test entry script
+- In the repository root, implement run_tests.py.
+- Behavior of run_tests.py:
+  - When executed as `python run_tests.py` from the repository root, it must discover and run all tests under the tests/ directory.
+  - First, attempt to import pytest. If the import succeeds, invoke pytest with its default test discovery (pointing at the tests/ directory or relying on its default behavior) and propagate its exit code.
+  - If importing pytest fails (ImportError), fall back to the standard library unittest framework:
+    - Use unittest.defaultTestLoader.discover with the tests/ directory.
+    - Run the discovered tests using unittest.TextTestRunner.
+    - Exit with status code 0 only if all tests pass; otherwise exit with a non-zero status code.
+  - Do not print custom PASS or SUCCESS banners; rely on the default output of pytest or unittest. You may print a brief neutral message noting which framework is being used (e.g., "Using pytest" or "Using unittest").
+
+8. Extend or create README.md
+- In the repository root, ensure there is a README.md file describing the project.
+- Document at least the following:
+  - A short description of the duration_tools project: that it formats and parses human-friendly duration strings for use in scripts, CI jobs, and simple configs.
+  - The public Python API:
+    - format_duration(seconds: int, style: str = "short") -> str
+    - format_timedelta(delta: datetime.timedelta, style: str = "short") -> str
+    - parse_duration(text: str, *, default_unit: str = "seconds") -> int
+  - A summary of the semantics of parse_duration: supported units, handling of decimals, default-unit behavior, and error behavior (raises ValueError on invalid input).
+  - CLI usage examples:
+    - Formatting: examples of using the format subcommand.
+    - Parsing: examples of using the parse subcommand with arguments and stdin, including use of --default-unit.
+  - A single, explicit command showing how to run the test suite via the unified test entry script, e.g. `python run_tests.py`, and a brief explanation that this runs pytest if available, otherwise falls back to unittest.
+
+Output Specification
+- Modify src/duration_tools/formatter.py to:
+  - Provide a concrete implementation of parse_duration(text: str, *, default_unit: str = "seconds") -> int that follows the rules above.
+  - Preserve the existing behavior and signatures of format_duration and format_timedelta.
+- Modify src/duration_tools/__init__.py to:
+  - Export parse_duration in the public API alongside the existing formatting functions.
+- Modify src/duration_tools/cli.py to:
+  - Keep the format subcommand API and behavior backward compatible.
+  - Implement a functional parse subcommand wired to parse_duration, with proper argument handling, stdin support, --default-unit option, and exit codes.
+- Ensure a tests/ directory exists and contains at least:
+  - tests/test_formatter.py with unit tests covering parse_duration semantics and error cases, and optionally round-trip behavior with format_duration.
+  - tests/test_cli.py with tests covering the parse CLI subcommand, including success and failure paths, and verifying exit codes.
+- Create or update run_tests.py in the repository root so that:
+  - `python run_tests.py` from the repository root discovers and runs all tests under tests/ using pytest if available, otherwise unittest.
+  - The script exits with code 0 only when all tests pass, and non-zero on any failure or error.
+- Create or update README.md in the repository root so that it documents:
+  - Project overview.
+  - Formatting and parsing APIs.
+  - CLI usage for both format and parse subcommands.
+  - The single command to run the entire test suite (`python run_tests.py`) and what it does.
+
+Constraints & Preferences
+- Use only the Python standard library for implementation; do not add any third-party runtime dependencies.
+- The code must be compatible with Python 3.8+ and run correctly on Windows 10+.
+- Do not depend on network access or any external services at runtime.
+- Maintain backward compatibility for the behavior and defaults of format_duration, format_timedelta, and the existing format CLI subcommand.
+- Internal refactoring (e.g., shared unit tables or helpers) is allowed as long as public behavior remains compatible.
+- The tests may rely on pytest if installed, but the library code itself must not require pytest.
+- The working directory is the current project root; do not create, read, or modify files outside this project.
+
+Quality Gates
+- All tests in tests/ must pass when run via `python run_tests.py` using either pytest (if available) or unittest.
+- The parse_duration function must:
+  - Correctly parse all covered valid inputs into the expected integer number of seconds.
+  - Raise ValueError on all invalid or malformed inputs and on unsupported units or default_unit values.
+- The CLI parse subcommand must:
+  - Return exit code 0 and print correct results for valid inputs.
+  - Return a non-zero exit code and a clear error message for invalid inputs or options.
+- README.md must accurately describe the implemented behavior, CLI usage, and test runner command.
+- Before completing, re-validate by conceptually running `python run_tests.py` and ensuring that the described behavior is consistent with the implemented code and tests.
+- Treat all constraints listed in this prompt, especially backward compatibility, standard-library-only usage, and test-runner behavior, as strict and non-negotiable.
